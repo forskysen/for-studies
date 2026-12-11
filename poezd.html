@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8">
+  <title>Анімація руху потягу</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    body {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      background: #0f172a;
+      font-family: system-ui, sans-serif;
+      color: #f8fafc;
+    }
+    .controls {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      background: #1e293b;
+      padding: 12px 20px;
+      border-radius: 10px;
+    }
+    input {
+      width: 65px;
+      padding: 6px 10px;
+      border-radius: 6px;
+      border: 1px solid #475569;
+      background: #0f172a;
+      color: #fff;
+      font-size: 15px;
+    }
+    button {
+      padding: 7px 14px;
+      border: none;
+      border-radius: 6px;
+      background: #0284c7;
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover {
+      background: #0369a1;
+    }
+    canvas {
+      background: #ffffff;
+      border-radius: 12px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+    }
+  </style>
+</head>
+<body>
+
+  <div class="controls">
+    <label for="wagonCount">Кількість вагонів:</label>
+    <input type="number" id="wagonCount" value="3" min="1" max="10">
+    <button id="applyBtn">Оновити склад</button>
+    <button id="toggleBtn">Пауза / Старт</button>
+  </div>
+
+  <canvas id="scene" width="900" height="320"></canvas>
+
+  <script>
+    const canvas = document.getElementById('scene')
+    const ctx = canvas.getContext('2d')
+
+    const wagonInput = document.getElementById('wagonCount')
+    const applyBtn = document.getElementById('applyBtn')
+    const toggleBtn = document.getElementById('toggleBtn')
+
+    const palette = [
+      { body: '#f59e0b', roof: '#fbbf24', base: '#d97706' },
+      { body: '#16a34a', roof: '#22c55e', base: '#15803d' },
+      { body: '#dc2626', roof: '#ef4444', base: '#b91c1c' },
+      { body: '#8b5cf6', roof: '#a78bfa', base: '#6d28d9' },
+      { body: '#ec4899', roof: '#f472b6', base: '#be185d' },
+      { body: '#06b6d4', roof: '#22d3ee', base: '#0e7490' }
+    ]
+
+    let wagons = []
+    let smoke = []
+    let trainX = 40
+    let speed = 2.2
+    let wheelAngle = 0
+    let isRunning = true
+    let frame = 0
+
+    function roundRect(x, y, w, h, r, fill, stroke = null) {
+      ctx.beginPath()
+      ctx.roundRect(x, y, w, h, r)
+      if (fill) {
+        ctx.fillStyle = fill
+        ctx.fill()
+      }
+      if (stroke) {
+        ctx.strokeStyle = stroke
+        ctx.lineWidth = 2
+        ctx.stroke()
+      }
+    }
+
+    function buildTrain(count) {
+      wagons = []
+      for (let i = 0; i < count; i++) {
+        wagons.push(palette[i % palette.length])
+      }
+      const totalWidth = count * 135 + 185
+      trainX = -totalWidth + 20
+      smoke = []
+    }
+
+    function drawTracks() {
+      const railY = 265
+      ctx.fillStyle = '#64748b'
+      for (let x = 20; x < canvas.width - 20; x += 36) {
+        ctx.fillRect(x, railY + 4, 20, 6)
+      }
+      ctx.fillStyle = '#94a3b8'
+      ctx.fillRect(15, railY, canvas.width - 30, 5)
+    }
+
+    function drawWheel(cx, cy, radius) {
+      ctx.beginPath()
+      ctx.arc(cx, cy, radius, 0, Math.PI * 2)
+      ctx.fillStyle = '#0f172a'
+      ctx.fill()
+
+      ctx.beginPath()
+      ctx.arc(cx, cy, radius * 0.62, 0, Math.PI * 2)
+      ctx.fillStyle = '#f59e0b'
+      ctx.fill()
+
+      ctx.beginPath()
+      ctx.arc(cx, cy, radius * 0.28, 0, Math.PI * 2)
+      ctx.fillStyle = '#ffffff'
+      ctx.fill()
+
+      const spokeX = cx + Math.cos(wheelAngle) * (radius * 0.45)
+      const spokeY = cy + Math.sin(wheelAngle) * (radius * 0.45)
+      ctx.beginPath()
+      ctx.arc(spokeX, spokeY, 2.5, 0, Math.PI * 2)
+      ctx.fillStyle = '#0f172a'
+      ctx.fill()
+    }
+
+    function drawCoupler(x, y) {
+      ctx.strokeStyle = '#dc2626'
+      ctx.lineWidth = 3
+      ctx.beginPath()
+      ctx.moveTo(x - 10, y)
+      ctx.lineTo(x + 10, y)
+      ctx.moveTo(x - 4, y - 4)
+      ctx.lineTo(x + 4, y + 4)
+      ctx.moveTo(x + 4, y - 4)
+      ctx.lineTo(x - 4, y + 4)
+      ctx.stroke()
+    }
+
+    function drawWagon(x, colors) {
+      const y = 135
+      drawCoupler(x - 6, y + 88)
+
+      roundRect(x + 10, y + 8, 96, 76, 4, colors.body)
+      roundRect(x, y, 116, 14, 7, colors.roof)
+      roundRect(x + 4, y + 80, 108, 16, 8, colors.base)
+
+      roundRect(x + 22, y + 24, 28, 22, 2, '#ffffff', colors.base)
+      roundRect(x + 66, y + 24, 28, 22, 2, '#ffffff', colors.base)
+
+      drawWheel(x + 30, 248, 17)
+      drawWheel(x + 86, 248, 17)
+    }
+
+    function drawLocomotive(x) {
+      const y = 135
+      drawCoupler(x - 6, y + 88)
+
+      roundRect(x + 6, y + 8, 70, 76, 4, '#0284c7')
+      roundRect(x, y, 82, 14, 7, '#0ea5e9')
+      roundRect(x + 20, y + 24, 34, 22, 2, '#ffffff', '#0369a1')
+
+      roundRect(x + 76, y + 32, 76, 52, [0, 24, 24, 0], '#64748b')
+      ctx.fillStyle = '#f59e0b'
+      ctx.fillRect(x + 92, y + 32, 4, 52)
+      ctx.fillRect(x + 124, y + 32, 4, 52)
+
+      ctx.beginPath()
+      ctx.arc(x + 150, y + 58, 5, 0, Math.PI * 2)
+      ctx.fillStyle = '#dc2626'
+      ctx.fill()
+
+      ctx.fillStyle = '#475569'
+      ctx.fillRect(x + 124, y + 4, 16, 28)
+      roundRect(x + 120, y - 2, 24, 7, 3, '#a8a29e')
+
+      roundRect(x + 4, y + 80, 152, 16, [6, 6, 14, 6], '#334155')
+
+      drawWheel(x + 32, 248, 17)
+      drawWheel(x + 82, 248, 17)
+      drawWheel(x + 124, 248, 17)
+
+      return { chimneyX: x + 132, chimneyY: y - 6 }
+    }
+
+    function updateAndDrawSmoke(chimneyX, chimneyY) {
+      if (isRunning && frame % 9 === 0) {
+        smoke.push({
+          x: chimneyX,
+          y: chimneyY,
+          r: 7 + Math.random() * 5,
+          vx: -0.6 - Math.random() * 0.8,
+          vy: -1.2 - Math.random() * 0.7,
+          alpha: 0.75
+        })
+      }
+
+      for (let i = smoke.length - 1; i >= 0; i--) {
+        const p = smoke[i]
+        if (isRunning) {
+          p.x += p.vx
+          p.y += p.vy
+          p.r += 0.25
+          p.alpha -= 0.012
+        }
+
+        if (p.alpha <= 0) {
+          smoke.splice(i, 1)
+          continue
+        }
+
+        ctx.beginPath()
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2)
+        ctx.fillStyle = `rgba(148, 163, 184, ${p.alpha})`
+        ctx.fill()
+      }
+    }
+
+    function animate() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height)
+      drawTracks()
+
+      let currentX = trainX
+      for (const wagon of wagons) {
+        drawWagon(currentX, wagon)
+        currentX += 135
+      }
+
+      const locoPos = drawLocomotive(currentX)
+      updateAndDrawSmoke(locoPos.chimneyX, locoPos.chimneyY)
+
+      if (isRunning) {
+        trainX += speed
+        wheelAngle += 0.12
+        frame++
+
+        const totalTrainWidth = wagons.length * 135 + 175
+        if (trainX > canvas.width + 40) {
+          trainX = -totalTrainWidth
+        }
+      }
+
+      requestAnimationFrame(animate)
+    }
+
+    applyBtn.addEventListener('click', () => {
+      const count = Math.max(1, Math.min(15, Number(wagonInput.value) || 3))
+      wagonInput.value = count
+      buildTrain(count)
+    })
+
+    toggleBtn.addEventListener('click', () => {
+      isRunning = !isRunning
+    })
+
+    buildTrain(3)
+    animate()
+  </script>
+</body>
+</html>
